@@ -323,7 +323,7 @@ def train_experiment(name, train_items, select_items, out_dir, test_sha1=None, i
                     print(f"timing: {per_step:.2f} s per step -> about {per_step * steps_per_epoch / 60:.1f} min of "
                           f"training per epoch, {per_step * total / 3600:.1f} h for {rc['epochs']} epochs (plus selection passes)")
 
-        if use_amp and amp_fallbacks >= 20:
+        if use_amp and amp_fallbacks >= 200:
             use_amp = False
             scaler = torch.amp.GradScaler("cuda", enabled=False)
             print(f"  [amp-fallback] epoch {epoch}: {amp_fallbacks} FP16 overflows; switching remaining epochs to FP32.")
