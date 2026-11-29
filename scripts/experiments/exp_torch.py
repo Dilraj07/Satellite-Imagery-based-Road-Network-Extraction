@@ -230,23 +230,30 @@ def train_experiment(name, train_items, select_items, out_dir, test_sha1=None, i
     epochs_done = lambda p: sum(1 for _ in open(os.path.join(os.path.dirname(p), "history.csv"))) \
         if os.path.exists(os.path.join(os.path.dirname(p), "history.csv")) else 0
     previous.sort(key=epochs_done)
+    last_healthy_path = state_path if os.path.exists(state_path) else None
     if previous and not smoke_test:
-        st = torch.load(previous[-1], map_location=device, weights_only=False)
-        model.load_state_dict(st["model"]); ema.load_state_dict(st["ema"])
-        opt.load_state_dict(st["opt"]); sched.load_state_dict(st["sched"])
-        use_amp = st.get("use_amp", use_amp)
-        scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
-        if st.get("scaler"):
-            scaler.load_state_dict(st["scaler"])
-        start_epoch, best, history, ema_steps = st["epoch"] + 1, st["best"], st["history"], st["ema_steps"]
-        for ext in ("pth", "zip"):
-            src = os.path.join(os.path.dirname(previous[-1]), f"best_{name}.{ext}")
-            if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(best_path):
-                import shutil
-                shutil.copy(src, best_path)
-                break
-        print(f"RESUMED from {previous[-1]} at epoch {start_epoch}; best so far {best}")
-    last_healthy_path = state_path if os.path.exists(state_path) else (previous[-1] if previous and not smoke_test else None)
+        for cand in reversed(previous):
+            st = torch.load(cand, map_location=device, weights_only=False)
+            if not (all(torch.isfinite(v).all() for v in st["model"].values())
+                    and all(torch.isfinite(v).all() for v in st["ema"].values())):
+                print(f"WARNING: ignoring non-finite resume state {cand}")
+                continue
+            model.load_state_dict(st["model"]); ema.load_state_dict(st["ema"])
+            opt.load_state_dict(st["opt"]); sched.load_state_dict(st["sched"])
+            use_amp = st.get("use_amp", use_amp)
+            scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+            if st.get("scaler"):
+                scaler.load_state_dict(st["scaler"])
+            start_epoch, best, history, ema_steps = st["epoch"] + 1, st["best"], st["history"], st["ema_steps"]
+            for ext in ("pth", "zip"):
+                src = os.path.join(os.path.dirname(cand), f"best_{name}.{ext}")
+                if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(best_path):
+                    import shutil
+                    shutil.copy(src, best_path)
+                    break
+            last_healthy_path = cand
+            print(f"RESUMED from {cand} at epoch {start_epoch}; best so far {best}")
+            break
 
     print(f"{name}: {spec['desc']}\nparameters {n_params(model):,} | {len(train_items)} training tiles "
           f"x{rc['repeat']} | {len(select_items)} selection tiles | {steps_per_epoch} steps per epoch | recipe {rc}")
